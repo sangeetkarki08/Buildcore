@@ -1424,4 +1424,6 @@ def after_init(server):
         api_corp._patch_server()          # company switching and the engine lock around each request
     _wrap_call(server)
     _patch_totp()                         # after the engine's own sign-in wrapper
+    from web import delivery
+    delivery.install()                    # PO delivery tracking tables
     server.read_server_settings()
