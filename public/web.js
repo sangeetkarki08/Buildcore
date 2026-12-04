@@ -8,6 +8,7 @@
  *  - The address opens on a company sign-in (no company's name is shown), then the user sign-in of that company
  *  - The "What's new" pop-ups of each version are not shown
  *  - Two-step sign-in with an authenticator app (user menu; required or not in Administration › Users)
+ *  - Accounting: ledgers made from any list, codes optional, dd/mm/yyyy dates, Delete on a voucher, VAT-in-payment warning (see the end)
  */
 (function () {
   "use strict";
@@ -532,4 +533,314 @@
     const bar = head.closest(".bar") || head;
     bar.parentNode.insertBefore(totpPanel(d), bar.nextSibling);
   }).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
+/* Accounting on the web (keyboard voucher screen, ledgers, parties):
+ *  - "+ Create ledger" / "+ Create new..." on any ledger list opens a ledger form here (it used to leave the voucher or
+ *    say the list cannot be added to); the ledger goes under any Tally group and is picked on the line straight away
+ *  - code is optional for ledgers, account groups and parties (blank = the next free code)
+ *  - dates are shown and typed as dd/mm/yyyy everywhere (the calendar button still opens the date picker)
+ *  - Delete (Alt+D) on an opened voucher erases a voucher entered by mistake (accounts approvers, reason required)
+ */
+(function () {
+  "use strict";
+
+  /* ── dd/mm/yyyy ────────────────────────────────────────────────────────────── */
+  const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const pad = (n) => String(n).padStart(2, "0");
+  const toDMY = (s) => { const m = ISO.exec(String(s || "")); return m ? m[3] + "/" + m[2] + "/" + m[1] : String(s || ""); };
+  function toISO(s) {
+    s = String(s || "").trim();
+    if (!s) return "";
+    if (ISO.test(s)) return s;
+    const m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(s);
+    if (!m) return null;
+    const d = +m[1], mo = +m[2], y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    const t = new Date(Date.UTC(y, mo - 1, d));
+    if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null;
+    return y + "-" + pad(mo) + "-" + pad(d);
+  }
+  window.bcoDate = { toDMY, toISO };
+  const VAL = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  /* only with "Dates: English (AD)" (the default); Nepali (BS) and "both" keep BuildCore's own date boxes and text */
+  const adMode = () => { const b = document.body && document.body.classList; return !b || !(b.contains("dm-bs") || b.contains("dm-both")); };
+
+  /* A date box becomes a text box that shows dd/mm/yyyy; to the screen's own code .value stays YYYY-MM-DD. */
+  function dmyInput(inp) {
+    if (inp._bcoDmy || !adMode() || inp.closest(".bco-dwrap")) return;
+    inp._bcoDmy = true;
+    const iso = VAL.get.call(inp);
+    inp.type = "text";
+    inp.classList.add("bco-dmy");
+    if (!inp.placeholder) inp.placeholder = "dd/mm/yyyy";
+    inp.setAttribute("inputmode", "numeric");
+    inp.autocomplete = "off";
+    inp.maxLength = 10;
+    inp.size = 11;
+    Object.defineProperty(inp, "value", {
+      configurable: true,
+      get() { const t = VAL.get.call(inp); const r = toISO(t); return r === null ? t : r; },
+      set(v) { VAL.set.call(inp, toDMY(v == null ? "" : v)); },
+    });
+    VAL.set.call(inp, toDMY(iso));
+    inp.addEventListener("blur", () => {
+      const t = VAL.get.call(inp), r = toISO(t);
+      if (r) VAL.set.call(inp, toDMY(r));
+      inp.classList.toggle("bco-bad", r === null);
+      if (r === null) inp.title = "Type the date as dd/mm/yyyy, e.g. 04/12/2026";
+    });
+    if (inp.readOnly || inp.disabled) return;
+    const pick = document.createElement("input");
+    pick._bcoDmy = true;
+    pick._bs = true;                                         // not a box for the Nepali-date feature either
+    pick.type = "date";
+    pick.tabIndex = -1;
+    pick.setAttribute("aria-hidden", "true");
+    pick.style.cssText = "position:absolute;opacity:0;width:1px;height:1px;pointer-events:none;border:0;padding:0";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bco-cal";
+    btn.tabIndex = -1;
+    btn.title = "Choose from the calendar";
+    btn.textContent = "\u{1F4C5}";
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", () => {
+      pick.value = inp.value && ISO.test(inp.value) ? inp.value : "";
+      try { pick.showPicker(); } catch (e) { pick.focus(); pick.click(); }
+    });
+    pick.addEventListener("change", () => {
+      if (!pick.value) return;
+      inp.value = pick.value;
+      inp.classList.remove("bco-bad");
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      inp.dispatchEvent(new Event("change", { bubbles: true }));
+      inp.focus();
+    });
+    const wrap = document.createElement("span");
+    wrap.className = "bco-dwrap no-bs";
+    inp.replaceWith(wrap);
+    wrap.append(inp, btn, pick);
+  }
+
+  /* Dates written in the page (tables, headings, notes) as YYYY-MM-DD are shown as dd/mm/yyyy. */
+  const DATE_IN_TEXT = /(^|[^\w\-\/])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\w\-])/g;
+  const SKIP = { INPUT: 1, TEXTAREA: 1, SCRIPT: 1, STYLE: 1, CODE: 1, PRE: 1, OPTION: 0 };
+  function fixText(node) {
+    const p = node.parentNode;
+    if (!p || SKIP[p.nodeName] || !adMode() || (p.closest && p.closest("[contenteditable],.bco-raw"))) return;
+    const t = node.nodeValue;
+    if (t.length < 10 || t.indexOf("-") < 0) return;
+    const n = t.replace(DATE_IN_TEXT, (all, pre, y, m, d) => pre + d + "/" + m + "/" + y);
+    if (n !== t) node.nodeValue = n;
+  }
+  function sweep(root) {
+    if (root.nodeType === 3) { fixText(root); return; }
+    if (root.nodeType !== 1) return;
+    if (root.nodeName === "INPUT") { if (root.type === "date") dmyInput(root); return; }
+    root.querySelectorAll && root.querySelectorAll("input[type=date]").forEach(dmyInput);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let x;
+    while ((x = w.nextNode())) fixText(x);
+  }
+  function startDates() {
+    const st = document.createElement("style");
+    st.textContent = ".bco-dmy.bco-bad{border-color:#c0392b!important;background:#fff4f2}" +
+      ".bco-dwrap{position:relative;display:inline-block;vertical-align:middle}label.f .bco-dwrap{display:block}" +
+      ".bco-dwrap>input.bco-dmy{padding-right:26px;width:100%;box-sizing:border-box}" +
+      ".bco-cal{position:absolute;right:3px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;" +
+      "padding:0 2px;font-size:14px;line-height:1;opacity:.75}.bco-cal:hover{opacity:1}";
+    document.head.append(st);
+    sweep(document.body);
+    new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === "characterData") fixText(m.target);
+        else m.addedNodes.forEach(sweep);
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  /* ── ledgers and groups made from any list; code optional ─────────────────── */
+  let tlGroups = null;
+  async function groups() {
+    if (tlGroups) return tlGroups;
+    try { tlGroups = (await api("tl.groups", {})).groups || []; } catch (e) { tlGroups = []; }
+    return tlGroups;
+  }
+  const CODE_HINT = "Blank = next free code";
+  /* vendor / client when the group is Sundry Creditors / Debtors or under one of them (BuildCore keeps those as parties) */
+  function partyKind(gs, gid) {
+    let g = gs.find((x) => String(x.id) === String(gid)), n = 0;
+    while (g && n++ < 20) {
+      if (g.name === "Sundry Creditors") return "vendor";
+      if (g.name === "Sundry Debtors") return "client";
+      g = gs.find((x) => x.id === g.parent_id);
+    }
+    return null;
+  }
+
+  async function ledgerDialog(prefill, done) {
+    if (!can("accounts", "edit")) { toast("Your role cannot add a ledger.", "err"); return null; }
+    const back = document.activeElement;
+    const gs = await groups();
+    const byName = (n) => (gs.find((g) => g.name === n) || {}).id;
+    const pre = prefill || {};
+    const tl = gs.length > 0;
+    const fields = tl ? [
+      { k: "name", label: "Name", req: true },
+      { k: "tl_group_id", label: "Under (group)", type: "select", noBlank: true, search: true,
+        options: gs.slice().sort((a, b) => a.name.localeCompare(b.name)).map((g) => [g.id, g.name + (g.parent ? "  (" + g.parent + ")" : "")]) },
+      { k: "code", label: "Code (optional)", ph: CODE_HINT },
+      { k: "ob_amount", label: "Opening balance", type: "number" },
+      { k: "ob_side", label: "Dr / Cr", type: "select", noBlank: true, options: [["dr", "Dr"], ["cr", "Cr"]] },
+      { k: "bank_name", label: "Bank name (bank ledgers)" }, { k: "bank_acno", label: "Bank account no." },
+    ] : [
+      { k: "name", label: "Name", req: true }, { k: "code", label: "Code (optional)", ph: CODE_HINT },
+      { k: "type", label: "Type", type: "select", noBlank: true, options: [["asset", "Asset"], ["liability", "Liability"], ["equity", "Equity"], ["income", "Income"], ["expense", "Expense"]] },
+      { k: "group_id", label: "Group", type: "select", options: (S.L.groups || []).map((g) => [g.id, g.code + " " + g.name]) },
+      { k: "ob_amount", label: "Opening balance", type: "number" },
+      { k: "ob_side", label: "Dr / Cr", type: "select", noBlank: true, options: [["dr", "Dr"], ["cr", "Cr"]] },
+    ];
+    const f = form(fields, Object.assign({ tl_group_id: pre.tl_group_id || byName("Indirect Expenses"), ob_side: "dr", type: "expense" }, pre));
+    return new Promise((resolve) => {
+      let made = null;
+      modal("Ledger creation", h("div", {}, h("p", { class: "hint" }, "Every group is in the list, the predefined ones and yours. Leave the code blank to get the next free one."), f),
+        [{ label: "Accept", cls: "primary", act: async () => {
+          const v = f.values();
+          if (!String(v.name || "").trim()) { toast("Give the ledger a name.", "err"); throw new Error("name"); }
+          const amt = Number(v.ob_amount || 0);
+          const kind = tl ? partyKind(gs, v.tl_group_id) : null;
+          if (kind) {
+            if (typeof done !== "function") { toast("Sundry Debtors / Creditors hold parties: add the party in Masters › Parties, or choose another group.", "err"); throw new Error("party"); }
+            const pr = await run("master.save", { table: "parties", row: { name: v.name.trim(), code: (v.code || "").trim(), kind, active: 1 } },
+              (d) => "Party " + d.code + " · " + d.name + " created" + (amt ? " (enter its opening balance as a journal)" : ""));
+            await reloadLookups();
+            made = { id: pr.id, label: pr.name, name: pr.name, code: pr.code, party: true };
+            return;
+          }
+          const row = { name: v.name.trim(), code: (v.code || "").trim(), opening_balance: v.ob_side === "cr" ? -amt : amt, active: 1 };
+          if (tl) Object.assign(row, { tl_group_id: v.tl_group_id, bank_name: v.bank_name, bank_acno: v.bank_acno });
+          else Object.assign(row, { type: v.type, group_id: v.group_id });
+          const r = await run("master.save", { table: "accounts", row }, (d) => "Ledger " + d.code + " · " + d.name + " created");
+          await reloadLookups();
+          made = { id: r.id, label: r.code + " " + r.name, name: r.name, code: r.code };
+        } }], { narrow: true, onClose: async () => {
+          if (made && typeof done === "function") { try { await done(made); } catch (e) { /* the list reloads on its own */ } }
+          if (made && back && back.isConnected && back.tagName === "INPUT" && !back.readOnly && !back.closest(".combo")) {
+            back.focus();                                           // keyboard voucher line: show the new ledger to take
+            VAL.set.call(back, made.name);
+            back.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          resolve(made);
+        } });
+    });
+  }
+
+  function startMasters() {
+    if (typeof MASTERS_UI === "undefined") return;
+    const groupFields = () => [{ k: "code", label: "Code (optional)", ph: CODE_HINT }, { k: "name", label: "Name", req: true },
+      { k: "type", label: "Type", type: "select", noBlank: true, options: [["asset", "Asset"], ["liability", "Liability"], ["equity", "Equity"], ["income", "Income"], ["expense", "Expense"]] },
+      { k: "parent_id", label: "Parent group", type: "select", options: (S.L.groups || []).map((g) => [g.id, g.code + " " + g.name]) }];
+    if (!MASTERS_UI.accounts) MASTERS_UI.accounts = { table: "accounts", module: "accounts", single: "ledger", fields: [{ k: "name", label: "Name", req: true }], nameField: "name" };
+    if (!MASTERS_UI.account_groups) MASTERS_UI.account_groups = { table: "account_groups", module: "accounts", single: "account group", fields: groupFields, nameField: "name" };
+    if (MASTERS_UI.parties) {
+      const fs = MASTERS_UI.parties.fields;
+      if (Array.isArray(fs)) MASTERS_UI.parties.fields = fs.map((x) => (x.k === "code" ? Object.assign({}, x, { req: false, label: "Code (optional)", ph: CODE_HINT }) : x));
+    }
+    const realDialog = window.masterDialog;
+    if (typeof realDialog === "function" && !realDialog._bcoAcc) {
+      const wrapped = function (table, prefill, done) {
+        if (table === "accounts") return ledgerDialog(prefill, done);
+        const r = realDialog(table, prefill);
+        if (typeof done === "function" && r && r.then) r.then((m) => { if (m) done(m); });
+        return r;
+      };
+      wrapped._bcoAcc = true;
+      window.masterDialog = wrapped;
+    }
+    const realForm = window.form;
+    if (typeof realForm === "function" && !realForm._bcoAcc) {
+      const wrappedForm = function (fields, values, onchange) {
+        if (Array.isArray(fields) && fields.some((x) => x && x.k === "code" && x.req) && fields.some((x) => x && x.k === "name") &&
+            fields.some((x) => x && (x.k === "kind" || (x.k === "type" && Array.isArray(x.options) && x.options.some((o) => o[0] === "asset"))))) {
+          fields = fields.map((x) => (x && x.k === "code" ? Object.assign({}, x, { req: false, ph: x.ph || CODE_HINT }) : x));
+        }
+        return realForm(fields, values, onchange);
+      };
+      wrappedForm._bcoAcc = true;
+      window.form = wrappedForm;
+    }
+  }
+
+  /* ── Delete (Alt+D) on an opened voucher ───────────────────────────────────── */
+  const vid = () => { const m = /^#\/tl\/ve\?(.*)$/.exec(location.hash); return m ? new URLSearchParams(m[1]).get("id") : null; };
+  async function deleteVoucher() {
+    const id = vid();
+    if (!id) return;
+    const no = ((document.querySelector(".tlv .sheet .hd b") || {}).textContent || "").replace(/^No\.\s*/, "");
+    const why = await ask("Delete voucher " + (no || "") + "?",
+      "The voucher is erased from the books as if it had never been entered: its lines, any earlier versions and its cancellation, " +
+      "and for a payment or receipt the payment record. This cannot be undone. A copy stays in the Edit Log with your reason.",
+      { input: "Reason (required)", required: true, ok: "Delete", danger: true });
+    if (!why) return;
+    await run("web.voucher_delete", { id: Number(id), reason: why }, (d) => "Voucher " + (d.no || "") + " deleted");
+    location.hash = "#/tl/daybook";
+  }
+  function addDelete() {
+    if (!vid() || !can("accounts", "approve")) return;
+    const bar = document.querySelector(".tlv .sheet .actions");
+    if (!bar || bar.querySelector(".bco-del")) return;
+    bar.append(h("button", { class: "btn warn bco-del", title: "Erase this voucher (Alt+D)", onclick: () => deleteVoucher().catch(() => {}) }, "Delete (Alt+D)"));
+  }
+  function startDelete() {
+    new MutationObserver(addDelete).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("keydown", (e) => {
+      if (e.altKey && !e.ctrlKey && (e.key === "d" || e.key === "D") && vid() && can("accounts", "approve") && !document.querySelector(".overlay")) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteVoucher().catch(() => {});
+      }
+    }, true);
+  }
+
+  function startAltC() {
+    document.addEventListener("keydown", (e) => {
+      if (!e.altKey || e.ctrlKey || (e.key !== "c" && e.key !== "C") || !/^#\/tl\/ve/.test(location.hash) || document.querySelector(".overlay")) return;
+      const cr = document.querySelector(".tlpick .cr");
+      if (!cr) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cr.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    }, true);
+  }
+
+  /* VAT line in a payment / receipt to a party: the server holds it back (VAT_ON_PAYMENT); ask, then save anyway. */
+  function startVatWarn() {
+    const orig = window.run;
+    if (typeof orig !== "function" || orig._bcoVat) return;
+    const wrapped = async function (fn, args, okMsg) {
+      if (fn !== "tl.save" || (args && args.vat_ok)) return orig(fn, args, okMsg);
+      try {
+        const d = await api(fn, args);
+        if (okMsg) toast(typeof okMsg === "function" ? okMsg(d) : okMsg, "ok");
+        return d;
+      } catch (e) {
+        const m = String(e && e.message || "");
+        if (m.indexOf("VAT_ON_PAYMENT:") !== 0) { toast(m, "err"); throw e; }
+        const yes = await ask("VAT line in a payment", m.slice(15).trim() + " Save it anyway?",
+          { ok: "Save anyway", danger: true });
+        if (!yes) { toast("Not saved. Put the full amount on the party's line and remove the VAT line.", "err"); throw e; }
+        return orig(fn, Object.assign({}, args, { vat_ok: 1 }), okMsg);
+      }
+    };
+    wrapped._bcoVat = true;
+    window.run = wrapped;
+  }
+
+  window.addEventListener("DOMContentLoaded", () => {
+    try { startVatWarn(); } catch (e) { console.error(e); }
+    try { startMasters(); } catch (e) { console.error(e); }
+    try { startDates(); } catch (e) { console.error(e); }
+    try { startDelete(); } catch (e) { console.error(e); }
+    try { startAltC(); } catch (e) { console.error(e); }
+  });
 })();

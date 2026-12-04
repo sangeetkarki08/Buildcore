@@ -39,6 +39,23 @@ These are the only differences, all because a website has no Windows computer be
   who lost their phone. Five wrong codes lock the user like five wrong passwords. A password reset with the setup key
   also turns it off for that user, so the owner can always get back in. Stored in table `web_totp`; a desktop data
   file restored on the web does not carry it, so people set it up again after a restore.
+- **Accounting (keyboard voucher screen, ledgers)** — `engine/web/webacc.py` and the end of `public/web.js`:
+  - *Delete a mistaken voucher*: on an opened voucher, Delete (Alt+D), for accounts approvers, with a reason. A posted
+    voucher is erased with its earlier versions and reversals (and, for a payment, its payment record). To do that the
+    request lifts the database guard `bco_voucher_no_delete` / `bco_vline_no_delete` inside its own transaction and puts
+    it back before it ends. The Edit Log and the audit trail keep a full copy. Refused for a closed period or the lock
+    date, a bank-reconciled line, bills settled against it, an adjusted advance, a payment request or cheque, or any
+    other record that points at the voucher (GRN, invoice, depreciation run…: delete or reverse that first).
+  - *Payments post at once*: "Manual vouchers need a second approver" no longer holds back payment vouchers. Payment
+    requests (Accounts › Payments › Money settings) are a separate rule and are not changed.
+  - *VAT line in a payment or receipt to a party*: saving asks first ("VAT line in a payment"), because the party's
+    bill already counted the VAT and a second VAT line leaves it as a balance on the party. "Save anyway" saves it.
+  - *Codes optional* for ledgers, groups and parties; left blank, the next free code is given.
+  - *Ledger creation* ("+ Create ledger", Alt+C, and "Create new…" in account lists) lists every group, predefined
+    and the company's own; type, BuildCore group and cash/bank role follow from the group. Under Sundry Creditors /
+    Debtors it makes a party.
+  - *Dates as dd/mm/yyyy* when the date setting is English (AD): date boxes are typed and shown dd/mm/yyyy (the
+    screens still receive yyyy-mm-dd), and dates in screen text are shown the same way. BS and "both" are unchanged.
 
 ## Screen texts changed by `tools/sync_desktop.py`
 

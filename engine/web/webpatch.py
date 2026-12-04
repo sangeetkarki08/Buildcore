@@ -1641,4 +1641,6 @@ def after_init(server):
     _patch_totp()                         # after the engine's own sign-in wrapper
     _patch_forecast()                     # no forecast yet = not available (after the engine's wrappers)
     _patch_health()                       # control room: nothing entered = Attention, not Good
+    from web import webacc
+    webacc.patch()                        # vouchers: delete a mistaken one, payments post at once, codes optional
     server.read_server_settings()
