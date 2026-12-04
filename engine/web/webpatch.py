@@ -1384,6 +1384,139 @@ def _patch_261():
     api_group._ro = ro
 
 
+# ───────────────────────── forecast with no cost estimate (correction note P1-1, P1-2, P1-3) ─────────────────────────
+# A project with a BOQ and a contract but no budget, rate analysis, cost or order has no forecast yet. The engine still
+# showed one: 2.61 "Complete forecast" adds a defects provision (fc_defects_pct, 1%) and demobilisation (fc_demob_pct,
+# 0.5%) of the contract value, and 2.42 "honest profit" leaves out every revenue line without a cost estimate, so profit
+# came out as minus 1.5% of the contract ("forecast to lose money", "margin None%"), while CVR and BOQ by component
+# showed 100% margin from the same empty data. Here, on the website, that case reads "not available"; projects that
+# have any cost estimate, cost or order are not touched.
+_NOFC_FLAG = "_bcoweb_nofc"
+
+
+def _num(x):
+    try:
+        return float(x or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _no_forecast(ev):
+    """True when nothing is costed: revenue exists, none of it has a cost estimate, and no cost or order is booked."""
+    fr = _num(ev.get("forecast_revenue"))
+    if fr <= 0.005:
+        return False
+    if "forecast_revenue_costed" in ev:
+        costed = _num(ev.get("forecast_revenue_costed")) > 0.005
+    else:
+        costed = any(_num(r.get("eac")) > 0.005 for r in ev.get("rows") or [])
+    booked = any(abs(_num(ev.get(k))) > 0.005 for k in ("ac", "ac_posted", "waiting", "committed", "accrued"))
+    return not costed and not booked
+
+
+def _copy_flags(src, dst):
+    for k, v in getattr(src, "__dict__", {}).items():
+        if k.startswith("_bco"):
+            setattr(dst, k, v)
+
+
+def _patch_forecast():
+    import api_project as P
+    if not getattr(P.project_evm, _NOFC_FLAG, False):
+        orig = P.project_evm
+
+        def project_evm(c, pid, asof):
+            ev = orig(c, pid, asof)
+            try:
+                if _no_forecast(ev):
+                    ev.update({"eac": None, "etc": None, "forecast_profit": None, "forecast_margin": None,
+                               "margin_fade": None, "forecast_available": False,
+                               "forecast_note": "No forecast yet: no control budget, rate analysis, cost or order on this "
+                                                "project. Add a control budget to see the forecast cost and profit."})
+                else:
+                    ev.setdefault("forecast_available", True)
+            except Exception:
+                pass
+            return ev
+        _copy_flags(orig, project_evm)          # the engine's own wrappers see themselves and do not wrap again
+        setattr(project_evm, _NOFC_FLAG, True)
+        project_evm._orig = orig
+        P.project_evm = project_evm
+
+    try:
+        import api_costlink as CL
+    except ImportError:
+        CL = None
+    if CL is not None and hasattr(CL, "cvr") and not getattr(CL.cvr, _NOFC_FLAG, False):
+        orig_cvr = CL.cvr
+
+        def cvr(c, pid, asof, *a, **k):
+            rep = orig_cvr(c, pid, asof, *a, **k)
+            try:
+                t = rep.get("total") or {}
+                nothing = _num(t.get("eac")) <= 0.005 and abs(_num(t.get("cost"))) <= 0.005 and \
+                    abs(_num(t.get("committed"))) <= 0.005 and _num(t.get("forecast_value")) > 0.005
+                if nothing:
+                    t["forecast_margin"] = None
+                    t["forecast_margin_pct"] = None
+                    t["forecast_available"] = False
+                    for r in rep.get("rows") or []:
+                        if _num(r.get("eac")) <= 0.005 and _num(r.get("value")) > 0.005:
+                            r["forecast_margin"] = None
+            except Exception:
+                pass
+            return rep
+        _copy_flags(orig_cvr, cvr)
+        setattr(cvr, _NOFC_FLAG, True)
+        CL.cvr = cvr
+
+    try:
+        import api_adv as ADV
+        from api_inventory import FUNCS
+    except ImportError:
+        ADV = None
+    if ADV is not None and "comp.summary" in FUNCS and not getattr(FUNCS["comp.summary"][0], _NOFC_FLAG, False):
+        f = FUNCS["comp.summary"]
+
+        def comp_summary(c, u, a):
+            out = f[0](c, u, a)
+            try:
+                for r in (out.get("rows") or []) + [out.get("totals") or {}]:
+                    if _num(r.get("eac")) <= 0.005 and _num(r.get("ac")) <= 0.005 and _num(r.get("forecast_revenue")) > 0.005:
+                        r["forecast_margin"] = None
+                        r["forecast_margin_pct"] = None
+            except Exception:
+                pass
+            return out
+        setattr(comp_summary, _NOFC_FLAG, True)
+        FUNCS["comp.summary"] = (comp_summary,) + tuple(f[1:])
+
+    try:
+        import api_insight as INS
+    except ImportError:
+        INS = None
+    if INS is not None and hasattr(INS, "decisions") and not getattr(INS.decisions, _NOFC_FLAG, False):
+        orig_dec = INS.decisions
+
+        def decisions(c, u, rows, cash, pid=None):
+            out = orig_dec(c, u, rows, cash, pid)
+            try:
+                nomargin = {r.get("id") for r in rows or [] if r.get("forecast_margin") is None}
+                keep = []
+                for d in out:
+                    if d.get("title", "").endswith("is forecast to lose money") and d.get("project_id") in nomargin:
+                        continue                    # no margin to judge by: no loss alert (P1-1)
+                    for k in ("title", "why"):
+                        if isinstance(d.get(k), str):
+                            d[k] = d[k].replace("margin None%", "margin —").replace("None%", "—")
+                    keep.append(d)
+                return keep
+            except Exception:
+                return out
+        setattr(decisions, _NOFC_FLAG, True)
+        INS.decisions = decisions
+
+
 def before_init(server):
     _patch_companies()
     _patch_licence()
@@ -1424,4 +1557,5 @@ def after_init(server):
         api_corp._patch_server()          # company switching and the engine lock around each request
     _wrap_call(server)
     _patch_totp()                         # after the engine's own sign-in wrapper
+    _patch_forecast()                     # no forecast yet = not available (after the engine's wrappers)
     server.read_server_settings()
