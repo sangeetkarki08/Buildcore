@@ -1517,6 +1517,88 @@ def _patch_forecast():
         INS.decisions = decisions
 
 
+# ───────────────────────── control room: "Good" only when there is something to judge ─────────────────────────
+# The engine's control-room cards (schedule, quality, resources, commercial) say Good when no problem is found, so a
+# project with nothing entered (no programme, no DPR, no tests, no machines, nothing measured) looked all Good. Here a
+# card that is Good only because nothing has been entered becomes Attention, saying what to add. A card that already
+# shows a problem, or that has data behind it, is left exactly as the engine made it. Same in the portfolio / dashboard,
+# which read the same cards.
+_HEALTH_FLAG = "_bcoweb_health"
+
+
+_GAP_TABLES = ("activities", "dpr", "qa_tests", "ncrs", "fld_inspections", "equipment", "stock_balances", "dpr_labour",
+               "measurements", "ipc")
+
+
+def _setup_gaps(c, pid):
+    """What has not been entered yet for project pid: {card: reason}. A table that does not exist counts as having
+    data (nothing is judged from it), so no query can fail inside the request's transaction."""
+    pid = int(pid)
+    have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN (%s)"
+                                    % ",".join("'%s'" % t for t in _GAP_TABLES)).fetchall()}
+
+    def _count(sql, p=()):
+        names = set(re.findall(r"(?:FROM|JOIN)\s+(\w+)", sql))
+        if any(t not in have for t in names):
+            return -1
+        r = c.execute(sql, p).fetchone()
+        return int((r[0] if r else 0) or 0)
+    acts = _count("SELECT COUNT(*) FROM activities WHERE project_id=?", (pid,))
+    dprs = _count("SELECT COUNT(*) FROM dpr WHERE project_id=?", (pid,))
+    gaps = {}
+    if acts == 0 and dprs == 0:
+        gaps["schedule"] = "No programme and no DPR yet, so progress cannot be judged. Add the programme in Work › Schedule " \
+                           "& WBS (or import MS Project / P6), then enter the daily progress (DPR)."
+    elif acts == 0:
+        gaps["schedule"] = "No programme yet: progress cannot be compared with a plan. Add it in Work › Schedule & WBS " \
+                           "(or import MS Project / P6)."
+    elif dprs == 0:
+        gaps["schedule"] = "Programme set, but no DPR yet: enter the daily progress so the schedule can be judged."
+    tests = _count("SELECT COUNT(*) FROM qa_tests WHERE project_id=?", (pid,))
+    ncrs = _count("SELECT COUNT(*) FROM ncrs WHERE project_id=?", (pid,))
+    insp = _count("SELECT COUNT(*) FROM fld_inspections WHERE project_id=?", (pid,))
+    if tests == 0 and ncrs == 0 and insp == 0:
+        gaps["quality"] = "No tests, inspections or NCRs recorded yet. Set up the tests and inspections in Work › " \
+                          "Quality & NCR / Inspections."
+    mach = _count("SELECT COUNT(*) FROM equipment WHERE project_id=?", (pid,))
+    stock = _count("SELECT COUNT(*) FROM stock_balances WHERE project_id=? AND ABS(qty)>0.0001", (pid,))
+    lab = _count("SELECT COUNT(*) FROM dpr_labour l JOIN dpr d ON d.id=l.dpr_id WHERE d.project_id=?", (pid,))
+    if mach == 0 and stock == 0 and lab == 0:
+        gaps["resources"] = "No machines, materials or workers recorded for this project yet. Assign machines in the " \
+                            "Equipment register, receive materials into the project store, and record workers in the DPR."
+    meas = _count("SELECT COUNT(*) FROM measurements WHERE project_id=?", (pid,))
+    ipc = _count("SELECT COUNT(*) FROM ipc WHERE project_id=?", (pid,))
+    if meas == 0 and ipc == 0:
+        gaps["commercial"] = "No measurement or IPC yet. Measure the work done (Commercial › Measurements) and bill it " \
+                             "in an IPC."
+    return gaps
+
+
+def _patch_health():
+    import api_project as P
+    if getattr(P.health, _HEALTH_FLAG, False):
+        return
+    orig = P.health
+
+    def health(c, pid, asof=None, *a, **k):
+        res = orig(c, pid, asof, *a, **k)
+        try:
+            dims = res[0]
+            for card, why in _setup_gaps(c, pid).items():
+                d = dims.get(card)
+                if d and d.get("level") == "ok":
+                    d["level"] = "attention"
+                    d["reasons"] = [why]
+                    d["not_set_up"] = True
+        except Exception:
+            pass
+        return res
+    _copy_flags(orig, health)
+    setattr(health, _HEALTH_FLAG, True)
+    health._orig = orig
+    P.health = health
+
+
 def before_init(server):
     _patch_companies()
     _patch_licence()
@@ -1558,4 +1640,5 @@ def after_init(server):
     _wrap_call(server)
     _patch_totp()                         # after the engine's own sign-in wrapper
     _patch_forecast()                     # no forecast yet = not available (after the engine's wrappers)
+    _patch_health()                       # control room: nothing entered = Attention, not Good
     server.read_server_settings()
