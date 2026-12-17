@@ -1402,7 +1402,8 @@ def _num(x):
 
 
 def _no_forecast(ev):
-    """True when nothing is costed: revenue exists, none of it has a cost estimate, and no cost or order is booked."""
+    """True when nothing is costed: revenue exists, none of it has a cost estimate, and no actual cost is booked
+    (open orders alone are not a forecast; see web/forecast.py)."""
     fr = _num(ev.get("forecast_revenue"))
     if fr <= 0.005:
         return False
@@ -1410,7 +1411,7 @@ def _no_forecast(ev):
         costed = _num(ev.get("forecast_revenue_costed")) > 0.005
     else:
         costed = any(_num(r.get("eac")) > 0.005 for r in ev.get("rows") or [])
-    booked = any(abs(_num(ev.get(k))) > 0.005 for k in ("ac", "ac_posted", "waiting", "committed", "accrued"))
+    booked = any(abs(_num(ev.get(k))) > 0.005 for k in ("ac", "ac_posted", "waiting", "accrued"))
     return not costed and not booked
 
 
@@ -1426,15 +1427,16 @@ def _patch_forecast():
         orig = P.project_evm
 
         def project_evm(c, pid, asof):
+            from web import forecast as FC
             ev = orig(c, pid, asof)
             try:
                 if _no_forecast(ev):
                     ev.update({"eac": None, "etc": None, "forecast_profit": None, "forecast_margin": None,
-                               "margin_fade": None, "forecast_available": False,
-                               "forecast_note": "No forecast yet: no control budget, rate analysis, cost or order on this "
-                                                "project. Add a control budget to see the forecast cost and profit."})
+                               "margin_fade": None, "forecast_note": FC.TEXT[FC.NO_FORECAST]})
+                    FC.mark(ev, FC.NO_FORECAST)
                 else:
-                    ev.setdefault("forecast_available", True)
+                    part = _num(ev.get("revenue_without_cost")) > 0.005
+                    FC.mark(ev, FC.PARTIAL if part else FC.OK)
             except Exception:
                 pass
             return ev
@@ -1456,13 +1458,16 @@ def _patch_forecast():
                 t = rep.get("total") or {}
                 nothing = _num(t.get("eac")) <= 0.005 and abs(_num(t.get("cost"))) <= 0.005 and \
                     abs(_num(t.get("committed"))) <= 0.005 and _num(t.get("forecast_value")) > 0.005
+                from web import forecast as FC
                 if nothing:
                     t["forecast_margin"] = None
                     t["forecast_margin_pct"] = None
-                    t["forecast_available"] = False
                     for r in rep.get("rows") or []:
                         if _num(r.get("eac")) <= 0.005 and _num(r.get("value")) > 0.005:
                             r["forecast_margin"] = None
+                    FC.mark(t, FC.NO_FORECAST)
+                else:
+                    FC.mark(t, FC.PARTIAL if _num(t.get("revenue_without_cost")) > 0.005 else FC.OK)
             except Exception:
                 pass
             return rep
@@ -1481,6 +1486,15 @@ def _patch_forecast():
         def comp_summary(c, u, a):
             out = f[0](c, u, a)
             try:
+                # one source: with the 2.39+ position forecast on, components add up the CVR's item rows
+                import api_pfp
+                from web import forecast as FC
+                if CL is not None and api_pfp.on(c):
+                    pid = int(a["project_id"])
+                    rep = CL.cvr(c, pid, a.get("as_of") or __import__("core").today())
+                    t = FC.comp_totals(out.get("rows") or [], ADV._comp_of_items(c, pid), rep.get("rows") or [])
+                    if isinstance(out.get("totals"), dict):
+                        out["totals"].update(t)
                 for r in (out.get("rows") or []) + [out.get("totals") or {}]:
                     if _num(r.get("eac")) <= 0.005 and _num(r.get("ac")) <= 0.005 and _num(r.get("forecast_revenue")) > 0.005:
                         r["forecast_margin"] = None
@@ -1515,6 +1529,26 @@ def _patch_forecast():
                 return out
         setattr(decisions, _NOFC_FLAG, True)
         INS.decisions = decisions
+
+    # mg.project keeps a fixed list of keys from project_evm: give its reply the same reason code
+    from api_inventory import FUNCS as _F
+    from web import forecast as FC
+    mg = _F.get("mg.project")
+    if mg and not getattr(mg[0], _NOFC_FLAG, False):
+        def mg_project(c, u, a):
+            out = mg[0](c, u, a)
+            try:
+                e = out.get("evm") or {}
+                if e.get("forecast_revenue") and e.get("eac") is None:
+                    FC.mark(e, FC.NO_FORECAST)
+                elif "forecast_reason" not in e:
+                    FC.mark(e, FC.PARTIAL if _num(e.get("revenue_without_cost")) > 0.005 else FC.OK)
+            except Exception:
+                pass
+            return out
+        setattr(mg_project, _NOFC_FLAG, True)
+        _F["mg.project"] = (mg_project,) + tuple(mg[1:])
+    FC.install()          # position, compare, forecast additions, cost to complete (project and portfolio)
 
 
 # ───────────────────────── control room: "Good" only when there is something to judge ─────────────────────────
