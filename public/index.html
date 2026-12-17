@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BuildCore</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/web_layout.css" id="bcw-layout-css">
 </head>
 <body>
 <div id="app"></div>
@@ -18,6 +19,7 @@ if (location.protocol === "file:") {
 </script>
 <div id="toasts" aria-live="polite"></div>
 <script src="/web.js"></script>
+<script src="/web_layout.js"></script>
 <script src="/lib.js"></script>
 <script src="/pages_inventory.js"></script>
 <script src="/pages_finance.js"></script>

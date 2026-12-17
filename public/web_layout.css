@@ -1,0 +1,131 @@
+/* BuildCore web edition: screen sizes.
+ *
+ * Desktop: the page uses the whole window (it stopped at 1500px), figures in the summary tiles shrink to fit instead of
+ * being cut off, pop-up lists never run off the screen, and narrow laptops get a slimmer menu.
+ * Phone (html.bcw-phone, set by web_layout.js): one-row top bar, bottom bar, menu as a drawer, one-column forms,
+ * full-screen dialogs, 16px inputs (no zoom on iPhone), bigger touch targets. html.bcw-simple also hides the desktop-only
+ * tools (import / export / columns / keyboard hints); "Full view" in the menu turns that off.
+ * Loaded after the screens' own styles; nothing here changes what a screen shows, only where it goes.
+ */
+
+/* ───────── every desktop size ───────── */
+html body .page { max-width: none; padding-left: clamp(12px, 1.6vw, 34px); padding-right: clamp(12px, 1.6vw, 34px); }
+@media (min-width: 2200px) { html body .page { max-width: 2400px; } }
+.tile { container-type: inline-size; min-width: 0; }
+html body .tile b { font-size: clamp(15px, 12.5cqi, 22px) !important; white-space: nowrap !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: normal !important; }
+.cols { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+.cols3 { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); }
+.health { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+.searchpanel { min-width: min(440px, calc(100vw - 24px)); }
+.cbmenu { max-width: calc(100vw - 16px); }
+.toast { max-width: min(460px, calc(100vw - 32px)); }
+.page img, .page video, .page canvas, .page svg.chart { max-width: 100%; }
+.panel, .tablewrap { min-width: 0; }
+.page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* small laptops: slimmer menu and top bar that wraps instead of pushing buttons off the edge */
+@media (min-width: 861px) and (max-width: 1280px) {
+  html body .shell { grid-template-columns: 212px 1fr; }
+  html body .top { flex-wrap: wrap; row-gap: 6px; }
+  html body .top .bcp-trigger { flex-basis: 180px; }
+}
+@media (min-width: 861px) and (max-width: 1280px) {
+  html.bco-noside body .shell { grid-template-columns: 1fr !important; }
+}
+@media (max-height: 760px) and (min-width: 861px) { .overlay { padding-top: 12px; padding-bottom: 12px; } }
+
+/* ───────── phone ───────── */
+html.bcw-phone body { font-size: 15px; -webkit-text-size-adjust: 100%; }
+html.bcw-phone input:not([type=checkbox]):not([type=radio]), html.bcw-phone select, html.bcw-phone textarea { font-size: 16px; }
+html.bcw-phone .btn { min-height: 40px; }
+html.bcw-phone .btn.small { min-height: 34px; }
+html.bcw-phone .page { padding: 12px 12px 24px !important; }
+html.bcw-phone .page h1 { font-size: 20px !important; flex-wrap: wrap; }
+html.bcw-phone .page .sub { font-size: 13.5px; }
+html.bcw-phone .grid { grid-template-columns: 1fr !important; }
+html.bcw-phone .bar label.f { min-width: 0; flex: 1 1 calc(50% - 8px); }
+html.bcw-phone .bar > .btn, html.bcw-phone .actions > .btn { flex: 1 1 auto; }
+html.bcw-phone .kv { grid-template-columns: 1fr; }
+html.bcw-phone .kv dd { margin-bottom: 6px; }
+html.bcw-phone .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+html.bcw-phone .tabs::-webkit-scrollbar { display: none; }
+html.bcw-phone .tablewrap { -webkit-overflow-scrolling: touch; }
+html.bcw-phone .bcw-xscroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+html.bcw-phone .funnel div { grid-template-columns: 70px 1fr 96px; }
+/* dialogs fill the screen, their buttons stay in reach */
+html.bcw-phone .overlay { padding: 0 !important; align-items: stretch; }
+html.bcw-phone .modal, html.bcw-phone .modal.narrow, html.bcw-phone .modal.drawer { width: 100% !important; min-height: 100%; border-radius: 0 !important; display: flex; flex-direction: column; }
+html.bcw-phone .modal .body { flex: 1; padding: 12px; }
+html.bcw-phone .modal header { position: sticky; top: 0; z-index: 2; }
+html.bcw-phone .modal footer { position: sticky; bottom: 0; border-radius: 0 !important; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+html.bcw-phone .modal footer .btn { flex: 1 1 auto; }
+html.bcw-phone .x { font-size: 28px; padding: 0 6px; }
+
+/* side menu as a drawer over the page */
+html.bcw-phone body .shell { grid-template-columns: 1fr !important; }
+html.bcw-phone body .side { display: none; position: fixed !important; inset: 0 auto 0 0 !important; width: min(86vw, 340px) !important; max-height: none !important;
+  z-index: 60 !important; overflow-y: auto; padding-bottom: calc(80px + env(safe-area-inset-bottom)); box-shadow: 0 0 0 100vmax rgba(8, 18, 28, .45); }
+html.bcw-phone body .side.open { display: block !important; }
+html.bcw-phone .nav a { padding-top: 9px; padding-bottom: 9px; }
+.bcw-drawer-tools { display: none; }
+html.bcw-phone .bcw-drawer-tools { display: block; padding: 10px 14px 4px; border-top: 1px solid rgba(255,255,255,.14); margin-top: 10px; }
+.bcw-drawer-tools h4 { margin: 4px 0 8px; font: 600 11.5px/1 var(--font); letter-spacing: .05em; text-transform: uppercase; color: #b8cbd8; }
+.bcw-drawer-tools button, .bcw-drawer-tools select { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 10px 12px; border-radius: 9px;
+  border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: #eef4f8; font-size: 15px; min-height: 0; }
+.bcw-drawer-tools select option { color: #17232d; }
+.bcw-drawer-tools .bcw-who { color: #b8cbd8; font-size: 13px; margin: 0 0 8px; }
+
+/* the top bar in one row: project, search, alerts, user */
+html.bcw-phone body .top { flex-wrap: nowrap !important; gap: 6px !important; padding: 6px 10px !important; min-height: 52px; }
+html.bcw-simple .top .menu-btn, html.bcw-phone .top .wsbadge, html.bcw-phone .top .cochip, html.bcw-phone .top select.date-mode,
+html.bcw-phone .top .bco-themebtn, html.bcw-phone .top .helpbtn, html.bcw-phone .top > .grow, html.bcw-phone .top .livewrap,
+html.bcw-phone .top .who, html.bcw-phone .top .fysel, html.bcw-phone .top .bcw-refresh { display: none !important; }
+html.bcw-phone .top > * { flex: none !important; }
+html.bcw-phone .top > label.f { flex: 1 1 0 !important; min-width: 0; }
+html.bcw-phone body .top .bcp-trigger { width: var(--ctl-h, 34px); min-width: var(--ctl-h, 34px); padding: 0; justify-content: center; }
+html.bcw-phone .top > label.f > span { display: none; }
+html.bcw-phone body .top #projsel { max-width: none !important; width: 100%; min-width: 0; }
+html.bcw-phone .top .qawrap { flex: none; }
+html.bcw-phone .top .qamenu { position: fixed; left: 8px; right: 8px; top: 56px; max-height: 70vh; overflow-y: auto; }
+html.bcw-phone .top .qamenu a { padding: 11px 14px; }
+html.bcw-phone .searchpanel { position: fixed; left: 8px; right: 8px; top: 56px; min-width: 0; }
+
+/* bottom bar */
+.bcw-tabbar { display: none; }
+html body .bcw-tabbar[hidden] { display: none !important; }
+html.bcw-simple .bcw-tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  background: var(--top-bg, #fff); -webkit-backdrop-filter: saturate(1.6) blur(10px); backdrop-filter: saturate(1.6) blur(10px);
+  border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+.bcw-tabbar a, .bcw-tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 50px; padding: 2px;
+  border: 0; background: none; color: var(--muted); font: 600 11px/1.1 var(--font); text-decoration: none; cursor: pointer; border-radius: 10px; }
+.bcw-tabbar svg { width: 22px; height: 22px; }
+.bcw-tabbar .on { color: var(--acc, var(--blue)); background: var(--blue-wash); }
+.bcw-tabbar .bcw-new svg { background: var(--acc, var(--blue)); color: #fff; border-radius: 50%; padding: 3px; width: 28px; height: 28px; }
+html.bcw-simple .page { padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+html.bcw-simple #toasts { bottom: calc(70px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
+html.bcw-simple .top .qawrap { display: none !important; }
+html.bcw-simple .sf-banner { display: none !important; }
+
+/* simplified: desktop-only tools out of the way */
+html.bcw-simple .keyhint, html.bcw-simple .kbd, html.bcw-simple .bcp-trigger kbd, html.bcw-simple .bco-pin,
+html.bcw-simple .bco-colbtn, html.bcw-simple .bcw-desk-only { display: none !important; }
+html.bcw-simple .crumbs, html.bcw-simple .bco-crumbs, html.bcw-simple .breadcrumbs { display: none !important; }
+
+/* "+ New" sheet */
+.bcw-sheet { position: fixed; inset: 0; z-index: 80; background: rgba(8, 18, 28, .45); display: flex; align-items: flex-end; }
+.bcw-sheet > div { width: 100%; max-height: 78vh; overflow-y: auto; background: var(--panel); border-radius: 16px 16px 0 0; padding: 8px 10px calc(14px + env(safe-area-inset-bottom)); }
+.bcw-sheet h3 { margin: 6px 6px 10px; font-size: 16px; }
+.bcw-sheet .bcw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bcw-sheet a { display: flex; align-items: center; min-height: 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px; }
+.bcw-sheet a:active { background: var(--blue-wash); }
+
+@media print { .bcw-tabbar, .bcw-sheet { display: none !important; } }
+
+/* screens with their own side-by-side layout */
+html.bcw-phone .bigbtns { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+html.bcw-phone .btn.big { white-space: normal; min-width: 0; }
+html.bcw-phone .tlgw, html.bcw-phone .tlv, html.bcw-phone .tlhz { grid-template-columns: minmax(0, 1fr) !important; }
+html.bcw-phone .tlkeys { position: static; }
+html.bcw-phone .tlpick { min-width: 0; max-width: calc(100vw - 16px); }
+html.bcw-phone .page select, html.bcw-phone .modal select { max-width: 100%; min-width: 0; }
+html.bcw-phone .page label { max-width: 100%; }

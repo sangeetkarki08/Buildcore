@@ -18,6 +18,7 @@ ENGINE = os.path.join(HERE, "engine")
 PUBLIC = os.path.join(HERE, "public")
 SKIP = {"__pycache__", "static", "tools", "data", "backups", "licence", "web"}
 SKIP_FILES = {"README.md"}
+KEEP_PUBLIC = ("web.js", "web_layout.js", "web_layout.css")
 
 # (file, desktop text, web text)
 WEB_TEXT = [
@@ -62,8 +63,12 @@ def main(src):
         else:
             shutil.copy2(p, dst)
         n += 1
-    keep = os.path.join(PUBLIC, "web.js")
-    webjs = open(keep, encoding="utf-8").read() if os.path.exists(keep) else None
+    # the web layer's own screen files (web.js, web_layout.js, web_layout.css) are not in the desktop's static/
+    kept = {}
+    for name in KEEP_PUBLIC:
+        p = os.path.join(PUBLIC, name)
+        if os.path.exists(p):
+            kept[name] = open(p, encoding="utf-8").read()
     if os.path.exists(PUBLIC):
         shutil.rmtree(PUBLIC)
     shutil.copytree(os.path.join(src, "static"), PUBLIC, ignore=shutil.ignore_patterns("__pycache__"))
@@ -72,9 +77,9 @@ def main(src):
     for name in ("GRN_import_sample.xlsx",):
         if os.path.exists(os.path.join(src, "static", name)):
             shutil.copy2(os.path.join(src, "static", name), os.path.join(ENGINE, "static", name))
-    if webjs is not None:
-        with open(keep, "w", encoding="utf-8") as fh:
-            fh.write(webjs)
+    for name, text in kept.items():
+        with open(os.path.join(PUBLIC, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
     missing = []
     for fname, a, b in WEB_TEXT:
         p = os.path.join(PUBLIC, fname)

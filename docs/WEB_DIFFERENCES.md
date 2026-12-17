@@ -86,3 +86,25 @@ without it, My work would show each claim deadline or letter more than once afte
 
 Up to 2.29 the web (like the desktop) showed "no such column: project_id" on 8 screens in the project
 workspace. With 2.35.0 every screen opened without an error in both workspaces (see `tests/README.md`).
+
+## Screen sizes and the phone view (`public/web_layout.css`, `public/web_layout.js`)
+
+The desktop's screens are used as they are; these two files only change where things sit. `tools/sync_desktop.py`
+keeps them (with `web.js`) and adds them to `index.html` after each desktop update.
+
+- **Any desktop size.** The page uses the whole window (it stopped at 1500px, leaving wide monitors half empty),
+  figures in the summary tiles shrink to fit instead of being cut off ("1,05,76,70,452...."), and on laptops up to
+  1280px the side menu is slimmer and the top bar wraps instead of pushing buttons off the edge.
+- **Phone (up to 760px, or a phone turned sideways): simplified view by default.**
+  - Top bar in one row: project, search, alerts, user menu.
+  - Bottom bar: Home, Site (the big-button phone entry page), + New (the same list as the top bar's "+ New"),
+    Approvals, Menu.
+  - The menu opens as a drawer. It also holds the top bar's other buttons: company workspace, dates, dark screen,
+    refresh, help and sign out. Tapping outside it only closes it.
+  - Forms are one column, dialogs fill the screen with their buttons at the bottom, and inputs are 16px so iPhones
+    don't zoom in. A table wider than the screen scrolls sideways inside its own box.
+  - Desktop-only buttons are hidden: import, export, copy, columns, print and the keyboard hints.
+  - **Full view** in the menu brings every button back on that phone, and **Simple view** turns the simplified
+    view on again. The choice is remembered per browser.
+- Rights, data and screens are the same as on the desktop. Every button added here opens a screen or presses a
+  button that already exists.
