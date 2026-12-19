@@ -1677,4 +1677,6 @@ def after_init(server):
     _patch_health()                       # control room: nothing entered = Attention, not Good
     from web import webacc
     webacc.patch()                        # vouchers: delete a mistaken one, payments post at once, codes optional
+    from web import webjobs
+    webjobs.install()                     # more than one job per person; the store may raise purchase requests
     server.read_server_settings()

@@ -108,3 +108,18 @@ keeps them (with `web.js`) and adds them to `index.html` after each desktop upda
     view on again. The choice is remembered per browser.
 - Rights, data and screens are the same as on the desktop. Every button added here opens a screen or presses a
   button that already exists.
+
+## More than one job per person; purchase requests from the store (`engine/web/webjobs.py`, `public/web_access.js`)
+
+- **Additional jobs.** Administration › Users › a person has **Additional jobs** under the main job. The person gets
+  the main job's rights plus each additional job's rights, and the menu groups of all of them. The main job still
+  decides the home screen and whether they are head office or on chosen projects, so an additional job never opens
+  more projects. Administrator cannot be an additional job. The Users list shows e.g. "Storekeeper + Company
+  accountant". Stored in `users.web_jobs`, a new nullable column (JSON list of job keys). Empty means the main job
+  only, as before.
+- **Purchase requests from the store.** A storekeeper (main or additional job) can create, edit, delete and submit
+  purchase requests, and raise one from an approved requisition's shortfall, like a procurement officer. Purchase
+  orders, quotation comparison and bills still need procurement edit. Approving a request still needs procurement
+  approve (project manager, director, admin).
+- How: the engine's `can` / `require` checks are replaced (wherever they were imported) by one that adds these two
+  rules and otherwise answers exactly as before. Tests: `tests/test_webjobs.py`.

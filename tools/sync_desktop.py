@@ -18,12 +18,18 @@ ENGINE = os.path.join(HERE, "engine")
 PUBLIC = os.path.join(HERE, "public")
 SKIP = {"__pycache__", "static", "tools", "data", "backups", "licence", "web"}
 SKIP_FILES = {"README.md"}
-KEEP_PUBLIC = ("web.js", "web_layout.js", "web_layout.css")
+KEEP_PUBLIC = ("web.js", "web_layout.js", "web_layout.css", "web_access.js")
 
 # (file, desktop text, web text)
 WEB_TEXT = [
     ("index.html", "<title>BuildCore Offline</title>", "<title>BuildCore</title>"),
-    ("index.html", '<script src="/lib.js"></script>', '<script src="/web.js"></script>\n<script src="/lib.js"></script>'),
+    ("index.html", '<script src="/lib.js"></script>',
+     '<script src="/web.js"></script>\n<script src="/web_layout.js"></script>\n<script src="/web_access.js"></script>\n'
+     '<script src="/lib.js"></script>'),
+    ("index.html", '<link rel="stylesheet" href="/app.css">',
+     '<link rel="stylesheet" href="/app.css">\n<link rel="stylesheet" href="/web_layout.css" id="bcw-layout-css">'),
+    ("index.html", '<meta name="viewport" content="width=device-width, initial-scale=1">',
+     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'),
     ("lib.js", '"BuildCore server is not running. Keep the black BuildCore window open (start it with START_BuildCore_Windows.bat)."',
      '"Cannot reach BuildCore. Check the internet connection and try again."'),
     ("lib.js", 'throw new Error("The server sent an unexpected reply (HTTP " + r.status + "). See data/error.log.");',
@@ -63,7 +69,7 @@ def main(src):
         else:
             shutil.copy2(p, dst)
         n += 1
-    # the web layer's own screen files (web.js, web_layout.js, web_layout.css) are not in the desktop's static/
+    # the web layer's own screen files (KEEP_PUBLIC) are not in the desktop's static/
     kept = {}
     for name in KEEP_PUBLIC:
         p = os.path.join(PUBLIC, name)

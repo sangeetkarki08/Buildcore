@@ -99,7 +99,7 @@
     box.dataset.sig = topSig();
     box.innerHTML = "";
     box.append(mk("h4", {}, "You"));
-    try { if (window.S && S.user) { const w = mk("p", { class: "bcw-who" }); w.textContent = S.user.name + " · " + String(S.user.role || "").replace(/_/g, " "); box.append(w); } } catch (e) { /* not signed in */ }
+    try { if (typeof S !== "undefined" && S && S.user) { const w = mk("p", { class: "bcw-who" }); w.textContent = S.user.name + " · " + String(S.user.role || "").replace(/_/g, " "); box.append(w); } } catch (e) { /* not signed in */ }
     const btn = (label, fn) => { const b = mk("button", { type: "button" }); b.textContent = label; b.addEventListener("click", (e) => { e.stopPropagation(); side.classList.remove("open"); fn(); }); box.append(b); };
     const ws = document.querySelector(".top .wsbadge");
     if (ws) btn(ws.textContent.replace(/⇄/g, "").trim() + " ⇄", () => ws.click());
